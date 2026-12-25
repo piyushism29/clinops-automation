@@ -1,0 +1,16 @@
+{
+  "name": "clinops-automation",
+  "private": true,
+  "version": "1.0.0",
+  "description": "ClinOps Automation: A Secure, Container-Based Healthcare Patient Management System (M.Tech Dissertation Project)",
+  "scripts": {
+    "dev:backend": "npm --prefix backend run dev",
+    "dev:frontend": "npm --prefix frontend run dev",
+    "build": "npm --prefix frontend run build",
+    "lint": "npm --prefix backend run lint && npm --prefix frontend run lint",
+    "test": "npm --prefix backend test",
+    "prisma:generate": "npm --prefix backend run prisma:generate",
+    "prisma:migrate": "npm --prefix backend run prisma:migrate",
+    "prisma:seed": "npm --prefix backend run prisma:seed"
+  }
+}

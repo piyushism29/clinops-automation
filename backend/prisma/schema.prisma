@@ -1,0 +1,212 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  ADMIN
+  DOCTOR
+  RECEPTIONIST
+}
+
+enum UserStatus {
+  ACTIVE
+  INACTIVE
+}
+
+enum Gender {
+  MALE
+  FEMALE
+  OTHER
+  PREFER_NOT_TO_SAY
+}
+
+enum AppointmentStatus {
+  SCHEDULED
+  CONFIRMED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+  NO_SHOW
+}
+
+model User {
+  id           String     @id @default(uuid()) @db.Uuid
+  name         String     @db.VarChar(120)
+  email        String     @unique @db.VarChar(255)
+  passwordHash String     @map("password_hash") @db.VarChar(255)
+  role         UserRole
+  status       UserStatus @default(ACTIVE)
+  tokenVersion Int        @default(0) @map("token_version")
+  lastLoginAt  DateTime?  @map("last_login_at")
+  createdAt    DateTime   @default(now()) @map("created_at")
+  updatedAt    DateTime   @updatedAt @map("updated_at")
+
+  doctorProfile          Doctor?
+  createdPatients        Patient[]               @relation("PatientCreatedBy")
+  createdAppointments    Appointment[]           @relation("AppointmentCreatedBy")
+  medicalRecordRevisions MedicalRecordRevision[] @relation("RecordEditedBy")
+  auditLogs              AuditLog[]
+  updatedSettings        SystemSetting[]         @relation("SettingUpdatedBy")
+
+  @@index([role, status])
+  @@map("users")
+}
+
+model Doctor {
+  id             String   @id @default(uuid()) @db.Uuid
+  userId         String   @unique @map("user_id") @db.Uuid
+  specialization String   @db.VarChar(120)
+  department     String   @db.VarChar(120)
+  licenseNumber  String   @unique @map("license_number") @db.VarChar(80)
+  phone          String?  @db.VarChar(30)
+  isAvailable    Boolean  @default(true) @map("is_available")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  user           User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  appointments   Appointment[]
+  medicalRecords MedicalRecord[]
+
+  @@index([specialization])
+  @@index([isAvailable])
+  @@map("doctors")
+}
+
+model Patient {
+  id               String    @id @default(uuid()) @db.Uuid
+  patientCode      String    @unique @map("patient_code") @db.VarChar(32)
+  name             String    @db.VarChar(150)
+  dateOfBirth      DateTime  @map("date_of_birth") @db.Date
+  gender           Gender
+  phone            String    @db.VarChar(30)
+  email            String?   @db.VarChar(255)
+  address          String    @db.Text
+  bloodGroup       String?   @map("blood_group") @db.VarChar(10)
+  emergencyContact String?   @map("emergency_contact") @db.VarChar(150)
+  isArchived       Boolean   @default(false) @map("is_archived")
+  archivedAt       DateTime? @map("archived_at")
+  archiveReason    String?   @map("archive_reason") @db.VarChar(255)
+  retentionUntil   DateTime? @map("retention_until") @db.Date
+  createdById      String?   @map("created_by_id") @db.Uuid
+  createdAt        DateTime  @default(now()) @map("created_at")
+  updatedAt        DateTime  @updatedAt @map("updated_at")
+
+  createdBy      User?           @relation("PatientCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  appointments   Appointment[]
+  medicalRecords MedicalRecord[]
+
+  @@index([name])
+  @@index([phone])
+  @@index([isArchived])
+  @@index([createdAt])
+  @@map("patients")
+}
+
+model Appointment {
+  id              String            @id @default(uuid()) @db.Uuid
+  patientId       String            @map("patient_id") @db.Uuid
+  doctorId        String            @map("doctor_id") @db.Uuid
+  appointmentDate DateTime          @map("appointment_date") @db.Date
+  appointmentTime String            @map("appointment_time") @db.VarChar(5)
+  durationMinutes Int               @default(30) @map("duration_minutes")
+  status          AppointmentStatus @default(SCHEDULED)
+  reason          String            @db.VarChar(255)
+  notes           String?           @db.Text
+  cancelReason    String?           @map("cancel_reason") @db.VarChar(255)
+  cancelledAt     DateTime?         @map("cancelled_at")
+  createdById     String?           @map("created_by_id") @db.Uuid
+  createdAt       DateTime          @default(now()) @map("created_at")
+  updatedAt       DateTime          @updatedAt @map("updated_at")
+
+  patient       Patient        @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  doctor        Doctor         @relation(fields: [doctorId], references: [id], onDelete: Restrict)
+  createdBy     User?          @relation("AppointmentCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  medicalRecord MedicalRecord?
+
+  @@index([doctorId, appointmentDate])
+  @@index([patientId, appointmentDate])
+  @@index([status])
+  @@index([appointmentDate])
+  @@map("appointments")
+}
+
+model MedicalRecord {
+  id            String   @id @default(uuid()) @db.Uuid
+  patientId     String   @map("patient_id") @db.Uuid
+  doctorId      String   @map("doctor_id") @db.Uuid
+  appointmentId String?  @unique @map("appointment_id") @db.Uuid
+  symptoms      String?  @db.Text
+  diagnosis     String   @db.Text
+  treatmentPlan String?  @map("treatment_plan") @db.Text
+  notes         String?  @db.Text
+  vitalSigns    Json?    @map("vital_signs")
+  version       Int      @default(1)
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  patient     Patient                 @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  doctor      Doctor                  @relation(fields: [doctorId], references: [id], onDelete: Restrict)
+  appointment Appointment?            @relation(fields: [appointmentId], references: [id], onDelete: SetNull)
+  revisions   MedicalRecordRevision[]
+
+  @@index([patientId, createdAt])
+  @@index([doctorId])
+  @@map("medical_records")
+}
+
+model MedicalRecordRevision {
+  id              String   @id @default(uuid()) @db.Uuid
+  medicalRecordId String   @map("medical_record_id") @db.Uuid
+  version         Int
+  symptoms        String?  @db.Text
+  diagnosis       String   @db.Text
+  treatmentPlan   String?  @map("treatment_plan") @db.Text
+  notes           String?  @db.Text
+  vitalSigns      Json?    @map("vital_signs")
+  changeReason    String?  @map("change_reason") @db.VarChar(255)
+  editedById      String?  @map("edited_by_id") @db.Uuid
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  medicalRecord MedicalRecord @relation(fields: [medicalRecordId], references: [id], onDelete: Cascade)
+  editedBy      User?         @relation("RecordEditedBy", fields: [editedById], references: [id], onDelete: SetNull)
+
+  @@unique([medicalRecordId, version])
+  @@index([medicalRecordId, createdAt])
+  @@map("medical_record_revisions")
+}
+
+model AuditLog {
+  id           String   @id @default(uuid()) @db.Uuid
+  userId       String?  @map("user_id") @db.Uuid
+  action       String   @db.VarChar(100)
+  resourceType String   @map("resource_type") @db.VarChar(80)
+  resourceId   String?  @map("resource_id") @db.VarChar(120)
+  metadata     Json?
+  ipAddress    String?  @map("ip_address") @db.VarChar(64)
+  userAgent    String?  @map("user_agent") @db.VarChar(255)
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([resourceType, resourceId])
+  @@index([userId, createdAt])
+  @@index([action])
+  @@index([createdAt])
+  @@map("audit_logs")
+}
+
+model SystemSetting {
+  key         String   @id @db.VarChar(100)
+  value       Json
+  updatedById String?  @map("updated_by_id") @db.Uuid
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  updatedBy User? @relation("SettingUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+
+  @@map("system_settings")
+}
